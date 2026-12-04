@@ -23,7 +23,12 @@ object BuiltInCommands {
         WhoAmI(),
         Clear(),
         Exit(),
-        Help()
+        Help(),
+        Touch(),
+        Grep(),
+        Wc(),
+        History(),
+        Uname()
     )
 
     val byName: Map<String, BuiltInCommand> = all.associateBy { it.name }
@@ -204,6 +209,80 @@ object BuiltInCommands {
             lines.add("")
             lines.add("Anything else is attempted as a system command (e.g. /system/bin/ls).")
             return CommandResult.lines(lines)
+        }
+    }
+
+    class Touch : BuiltInCommand {
+        override val name = "touch"
+        override val description = "Create an empty file or update its timestamp"
+        override fun execute(args: List<String>, env: TerminalEnvironment): CommandResult {
+            if (args.isEmpty()) return CommandResult.error("touch: missing file operand")
+            val target = env.resolvePath(args[0])
+            if (!env.isWithinSandbox(target)) return CommandResult.error("touch: ${args[0]}: permission denied")
+            return try {
+                target.parentFile?.mkdirs()
+                if (target.exists()) {
+                    target.setLastModified(System.currentTimeMillis())
+                } else {
+                    target.createNewFile()
+                }
+                CommandResult.empty()
+            } catch (e: Exception) {
+                CommandResult.error("touch: ${args[0]}: ${e.message ?: "failed"}")
+            }
+        }
+    }
+
+    class Grep : BuiltInCommand {
+        override val name = "grep"
+        override val description = "Search for a pattern in a file (grep <pattern> <file>)"
+        override fun execute(args: List<String>, env: TerminalEnvironment): CommandResult {
+            if (args.size < 2) return CommandResult.error("grep: usage: grep <pattern> <file>")
+            val pattern = args[0]
+            val target = env.resolvePath(args[1])
+            if (!target.exists() || target.isDirectory) {
+                return CommandResult.error("grep: ${args[1]}: no such file")
+            }
+            val matches = target.readLines().mapIndexedNotNull { idx, line ->
+                if (line.contains(pattern, ignoreCase = true)) "${idx + 1}: $line" else null
+            }
+            return if (matches.isEmpty()) CommandResult.empty() else CommandResult.lines(matches)
+        }
+    }
+
+    class Wc : BuiltInCommand {
+        override val name = "wc"
+        override val description = "Count lines, words, and characters in a file"
+        override fun execute(args: List<String>, env: TerminalEnvironment): CommandResult {
+            if (args.isEmpty()) return CommandResult.error("wc: missing file operand")
+            val target = env.resolvePath(args[0])
+            if (!target.exists() || target.isDirectory) {
+                return CommandResult.error("wc: ${args[0]}: no such file")
+            }
+            val text = target.readText()
+            val lines = if (text.isEmpty()) 0 else text.lines().size
+            val words = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.size
+            return CommandResult.output("  $lines  $words  ${text.length} ${args[0]}")
+        }
+    }
+
+    class History : BuiltInCommand {
+        override val name = "history"
+        override val description = "Show command history for this session"
+        override fun execute(args: List<String>, env: TerminalEnvironment): CommandResult {
+            if (env.history.isEmpty()) return CommandResult.empty()
+            val lines = env.history.mapIndexed { idx, cmd -> "${idx + 1}  $cmd" }
+            return CommandResult.lines(lines)
+        }
+    }
+
+    class Uname : BuiltInCommand {
+        override val name = "uname"
+        override val description = "Print system information"
+        override fun execute(args: List<String>, env: TerminalEnvironment): CommandResult {
+            val os = System.getProperty("os.name") ?: "Android"
+            val arch = System.getProperty("os.arch") ?: "arm64"
+            return CommandResult.output("$os $arch iQOO-Code/1.0")
         }
     }
 }
